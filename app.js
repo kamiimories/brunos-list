@@ -79,6 +79,11 @@ function normDate(s) {
 
 function rowHtml() {
   return `<div class="add-row grid grid-cols-2 sm:grid-cols-3 gap-2 p-3 rounded-2xl bg-cream-50 border border-cream-200">
+    <div class="flex items-end gap-2 pb-1">
+      <label class="text-[10px] font-bold uppercase text-slate-400 flex items-center gap-2 cursor-pointer">
+        <input type="checkbox" class="pri w-4 h-4 accent-amber-500" /> Priority
+      </label>
+    </div>
     <div><label class="text-[10px] font-bold uppercase text-slate-400">Order date</label><input type="date" class="od w-full px-2 py-1.5 rounded-lg border text-sm" value="${today()}" /></div>
     <div><label class="text-[10px] font-bold uppercase text-slate-400">Due date</label><input type="date" class="dd w-full px-2 py-1.5 rounded-lg border text-sm" value="${today()}" /></div>
     <div><label class="text-[10px] font-bold uppercase text-slate-400">Designation</label><select class="des w-full px-2 py-1.5 rounded-lg border text-sm"><option>Wolfsteel</option><option>NAC</option></select></div>
@@ -107,7 +112,8 @@ function commitAdds() {
     if (orders.some(o => o.po.toLowerCase() === po.toLowerCase())) {
       alert(`Duplicate PO: ${po}`); return;
     }
-    orders.push({ orderDate, dueDate, designation, partNo, qty, po, priority: false });
+    const priority = r.querySelector(".pri").checked;
+    orders.push({ orderDate, dueDate, designation, partNo, qty, po, priority });
     added++;
   }
   persist(); render(); closeAdd();
@@ -349,7 +355,9 @@ function clearList() {
 
 function updateOrder(i, field, value) {
   if (!orders[i]) return;
-  if (field === "qty") {
+  if (field === "priority") {
+    orders[i].priority = !!value;
+  } else if (field === "qty") {
     orders[i].qty = parseInt(value, 10) || 1;
   } else if (field === "po") {
     const po = String(value || "").trim();
@@ -373,12 +381,15 @@ function render() {
   renderShipByStrip();
   const tb = document.getElementById("table");
   if (!orders.length) {
-    tb.innerHTML = `<tr><td colspan="7" class="text-center text-slate-400 py-8">Add orders, then Deploy — or Load list via file picker</td></tr>`;
+    tb.innerHTML = `<tr><td colspan="8" class="text-center text-slate-400 py-8">Add orders, then Deploy — or Load list via file picker</td></tr>`;
   } else {
     tb.innerHTML = orders.map((o, i) => {
       const des = /nac/i.test(o.designation || "") ? "NAC" : "Wolfsteel";
       const dueLabel = o.dueDate ? `<span class="text-[10px] text-slate-400 ml-1">${getDayOfWeek(o.dueDate)}</span>` : "";
-      return `<tr>
+      return `<tr class="${o.priority ? 'bg-amber-50/60' : ''}">
+      <td class="text-center">
+        <input type="checkbox" class="w-4 h-4 accent-amber-500 cursor-pointer" ${o.priority ? "checked" : ""} onchange="updateOrder(${i},'priority',this.checked)" title="Priority" />
+      </td>
       <td><input type="date" class="px-2 py-1 rounded-lg border text-sm w-36" value="${o.orderDate || ""}" onchange="updateOrder(${i},'orderDate',this.value)" /></td>
       <td><div class="flex items-center gap-1"><input type="date" class="px-2 py-1 rounded-lg border text-sm w-36" value="${o.dueDate || ""}" onchange="updateOrder(${i},'dueDate',this.value)" />${dueLabel}</div></td>
       <td>
