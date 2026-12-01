@@ -273,6 +273,68 @@ async function setOrdersFolderAndMaybeLoad() {
   await setOrdersFolder();
 }
 
+
+function getPreviousBusinessDay(dateStr) {
+  const d = new Date(dateStr + "T00:00:00");
+  if (isNaN(d.getTime())) return dateStr;
+  d.setDate(d.getDate() - 1);
+  while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() - 1);
+  const p = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+function getDayOfWeek(dateStr) {
+  if (!dateStr) return "";
+  const d = new Date(dateStr + "T00:00:00");
+  if (isNaN(d.getTime())) return "";
+  return d.toLocaleDateString("en-US", { weekday: "short" });
+}
+function openCalendar() {
+  const counts = {};
+  orders.forEach(o => {
+    if (!o.dueDate) return;
+    counts[o.dueDate] = (counts[o.dueDate] || 0) + 1;
+  });
+  const dates = Object.keys(counts).sort();
+  const body = document.getElementById("calendarBody");
+  if (!dates.length) {
+    body.innerHTML = `<p class="text-slate-400">No due dates on the working list</p>`;
+  } else {
+    body.innerHTML = `<div class="grid grid-cols-2 sm:grid-cols-3 gap-2">` + dates.map(d => {
+      const list = orders.filter(o => o.dueDate === d)
+        .map(o => `${o.qty || ""} ${o.partNo || ""} ${o.designation || ""} ${o.po || ""}`).join("<br>");
+      return `<button type="button" class="text-left p-3 rounded-xl border bg-white hover:bg-cream-50" onclick="this.querySelector('.dl').classList.toggle('hidden')">
+        <div class="font-bold">${d} · ${getDayOfWeek(d)} · ${counts[d]}</div>
+        <div class="dl hidden text-xs mt-1 text-slate-600">${list}</div>
+      </button>`;
+    }).join("") + `</div>`;
+  }
+  document.getElementById("calendarModal").classList.remove("hidden");
+}
+function closeCalendar() { document.getElementById("calendarModal").classList.add("hidden"); }
+
+function renderShipByStrip() {
+  const strip = document.getElementById("shipByStrip");
+  if (!strip) return;
+  const t = today();
+  const counts = {};
+  orders.forEach(o => {
+    if (!o.dueDate) return;
+    const sb = getPreviousBusinessDay(o.dueDate);
+    counts[sb] = (counts[sb] || 0) + 1;
+  });
+  const dates = Object.keys(counts).sort();
+  if (!dates.length) {
+    strip.textContent = "Ship-by week · no due dates on list";
+    return;
+  }
+  strip.innerHTML = dates.map(d => {
+    let cls = "inline-block mr-2 mb-1 px-2 py-1 rounded-lg bg-cream-100 text-slate-700 text-xs font-semibold";
+    if (d < t) cls += " text-rose-700 bg-rose-50";
+    else if (d === t) cls += " text-amber-800 bg-amber-50";
+    return `<span class="${cls}">${getDayOfWeek(d)} ${d.slice(5)} · ${counts[d]} order${counts[d] === 1 ? "" : "s"}</span>`;
+  }).join("");
+}
+
 function deleteOrder(i) {
   orders.splice(i, 1);
   persist();
@@ -285,21 +347,52 @@ function clearList() {
   render();
 }
 
+function updateOrder(i, field, value) {
+  if (!orders[i]) return;
+  if (field === "qty") {
+    orders[i].qty = parseInt(value, 10) || 1;
+  } else if (field === "po") {
+    const po = String(value || "").trim();
+    if (po && orders.some((o, j) => j !== i && (o.po || "").toLowerCase() === po.toLowerCase())) {
+      alert("That PO is already on the list");
+      render();
+      return;
+    }
+    orders[i].po = po;
+  } else if (field === "designation") {
+    orders[i].designation = /nac/i.test(value) ? "NAC" : "Wolfsteel";
+  } else {
+    orders[i][field] = value;
+  }
+  persist();
+  if (field === "dueDate") renderShipByStrip();
+}
+
 function render() {
   document.getElementById("count").textContent = `(${orders.length})`;
+  renderShipByStrip();
   const tb = document.getElementById("table");
   if (!orders.length) {
     tb.innerHTML = `<tr><td colspan="7" class="text-center text-slate-400 py-8">Add orders, then Deploy — or Load list via file picker</td></tr>`;
   } else {
-    tb.innerHTML = orders.map((o, i) => `<tr>
-      <td>${o.orderDate || ""}</td>
-      <td>${o.dueDate || ""}</td>
-      <td>${o.designation || ""}</td>
-      <td>${o.partNo || ""}</td>
-      <td>${o.qty}</td>
-      <td class="font-semibold">${o.po || ""}</td>
+    tb.innerHTML = orders.map((o, i) => {
+      const des = /nac/i.test(o.designation || "") ? "NAC" : "Wolfsteel";
+      const dueLabel = o.dueDate ? `<span class="text-[10px] text-slate-400 ml-1">${getDayOfWeek(o.dueDate)}</span>` : "";
+      return `<tr>
+      <td><input type="date" class="px-2 py-1 rounded-lg border text-sm w-36" value="${o.orderDate || ""}" onchange="updateOrder(${i},'orderDate',this.value)" /></td>
+      <td><div class="flex items-center gap-1"><input type="date" class="px-2 py-1 rounded-lg border text-sm w-36" value="${o.dueDate || ""}" onchange="updateOrder(${i},'dueDate',this.value)" />${dueLabel}</div></td>
+      <td>
+        <select class="px-2 py-1 rounded-lg border text-sm" onchange="updateOrder(${i},'designation',this.value)">
+          <option value="Wolfsteel" ${des === "Wolfsteel" ? "selected" : ""}>Wolfsteel</option>
+          <option value="NAC" ${des === "NAC" ? "selected" : ""}>NAC</option>
+        </select>
+      </td>
+      <td><input type="text" list="pdfList" class="px-2 py-1 rounded-lg border text-sm w-36" value="${String(o.partNo || "").replace(/"/g, "&quot;")}" onchange="updateOrder(${i},'partNo',this.value)" /></td>
+      <td><input type="number" min="1" class="px-2 py-1 rounded-lg border text-sm w-20" value="${o.qty || 1}" onchange="updateOrder(${i},'qty',this.value)" /></td>
+      <td><input type="text" class="px-2 py-1 rounded-lg border text-sm w-32 font-semibold" value="${String(o.po || "").replace(/"/g, "&quot;")}" onchange="updateOrder(${i},'po',this.value)" /></td>
       <td><button class="btn-action btn-delete btn-trendy" onclick="deleteOrder(${i})">Del</button></td>
-    </tr>`).join("");
+    </tr>`;
+    }).join("");
   }
   if (window.lucide) lucide.createIcons();
 }
