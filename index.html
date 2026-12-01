@@ -26,8 +26,8 @@
 <body class="min-h-screen antialiased pb-12">
   <div id="toast" class="hidden fixed bottom-4 right-4 z-[70] max-w-sm rounded-2xl bg-slate-900 text-white px-4 py-3 shadow-lg text-sm font-semibold"></div>
   <datalist id="pdfList"></datalist>
+  <input type="file" id="csvPicker" accept=".csv,text/csv,text/plain" class="hidden" />
 
-  <!-- Add orders card -->
   <div id="addModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
     <div class="glass-card w-full max-w-2xl rounded-3xl p-6 border border-lavender-200/70 max-h-[90vh] overflow-auto">
       <div class="flex justify-between items-start mb-4">
@@ -60,7 +60,7 @@
         <button onclick="openAdd()" class="btn-trendy px-3 py-2 rounded-xl text-xs font-bold bg-lavender-600 text-white shadow-tactile-primary">Add New Orders</button>
         <button onclick="setOrdersFolder()" class="btn-trendy px-3 py-2 rounded-xl text-xs font-bold bg-sage-100 text-sage-700 border border-sage-200">Orders Folder</button>
         <button onclick="deployOrders()" class="btn-trendy px-3 py-2 rounded-xl text-xs font-bold bg-sage-600 text-white">Deploy Orders</button>
-        <button onclick="viewEditList()" class="btn-trendy px-3 py-2 rounded-xl text-xs font-bold bg-white border border-slate-200">View / Edit list</button>
+        <button onclick="loadListPicker()" class="btn-trendy px-3 py-2 rounded-xl text-xs font-bold bg-white border border-slate-200">Load list</button>
         <button onclick="setPdfFolder()" class="btn-trendy px-3 py-2 rounded-xl text-xs font-bold bg-white border border-slate-200">PDF Folder</button>
         <span id="status" class="text-xs text-slate-400 self-center"></span>
       </div>
