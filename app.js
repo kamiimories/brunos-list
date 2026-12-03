@@ -1,5 +1,6 @@
 const IDB = "BrunoListV2";
 let orders = JSON.parse(localStorage.getItem("bruno_v2_orders") || "[]");
+let undoStack = [];
 let ordersDir = null;
 let pdfDir = null;
 let pdfNames = [];
@@ -52,6 +53,28 @@ function status() {
   document.getElementById("status").textContent = p.join(" · ") || "Link Orders folder to deploy, or use Load list";
 }
 function persist() { localStorage.setItem("bruno_v2_orders", JSON.stringify(orders)); }
+function lineKey(po, part) {
+  return `${String(po || "").trim().toLowerCase()}||${String(part || "").trim().toLowerCase()}`;
+}
+function saveState() {
+  undoStack.push(JSON.stringify(orders));
+  if (undoStack.length > 50) undoStack.shift();
+  updateUndoBtn();
+}
+function undo() {
+  if (!undoStack.length) return;
+  orders = JSON.parse(undoStack.pop());
+  persist();
+  updateUndoBtn();
+  render();
+  toast("Undone");
+}
+function updateUndoBtn() {
+  const btn = document.getElementById("undoBtn");
+  const c = document.getElementById("undoCount");
+  if (btn) btn.disabled = !undoStack.length;
+  if (c) c.textContent = undoStack.length ? `(${undoStack.length})` : "";
+}
 
 function parseCsv(row) {
   const out = []; let cur = "", q = false;
@@ -78,7 +101,8 @@ function normDate(s) {
 }
 
 function rowHtml() {
-  return `<div class="add-row grid grid-cols-2 sm:grid-cols-3 gap-2 p-3 rounded-2xl bg-cream-50 border border-cream-200">
+  return `<div class="add-row relative grid grid-cols-2 sm:grid-cols-3 gap-2 p-3 rounded-2xl bg-cream-50 border border-cream-200">
+    <button type="button" class="absolute top-2 right-2 text-xs font-bold text-rose-600 hover:underline" onclick="this.closest('.add-row').remove()">Remove</button>
     <div class="flex items-end gap-2 pb-1">
       <label class="text-[10px] font-bold uppercase text-slate-400 flex items-center gap-2 cursor-pointer">
         <input type="checkbox" class="pri w-4 h-4 accent-amber-500" /> Priority
@@ -89,7 +113,7 @@ function rowHtml() {
     <div><label class="text-[10px] font-bold uppercase text-slate-400">Designation</label><select class="des w-full px-2 py-1.5 rounded-lg border text-sm"><option>Wolfsteel</option><option>NAC</option></select></div>
     <div><label class="text-[10px] font-bold uppercase text-slate-400">Part #</label><input type="text" list="pdfList" class="pn w-full px-2 py-1.5 rounded-lg border text-sm" placeholder="autocomplete from PDFs" /></div>
     <div><label class="text-[10px] font-bold uppercase text-slate-400">Qty</label><input type="number" min="1" value="1" class="qy w-full px-2 py-1.5 rounded-lg border text-sm" /></div>
-    <div><label class="text-[10px] font-bold uppercase text-slate-400">Unique PO</label><input type="text" class="po w-full px-2 py-1.5 rounded-lg border text-sm" /></div>
+    <div><label class="text-[10px] font-bold uppercase text-slate-400">PO</label><input type="text" class="po w-full px-2 py-1.5 rounded-lg border text-sm" placeholder="same PO ok for other parts" /></div>
   </div>`;
 }
 function openAdd() {
@@ -109,13 +133,16 @@ function commitAdds() {
     const qty = parseInt(r.querySelector(".qy").value, 10) || 1;
     const po = r.querySelector(".po").value.trim();
     if (!partNo || !po) { alert("Each row needs Part # and PO"); return; }
-    if (orders.some(o => o.po.toLowerCase() === po.toLowerCase())) {
-      alert(`Duplicate PO: ${po}`); return;
+    const key = lineKey(po, partNo);
+    if (orders.some(o => lineKey(o.po, o.partNo) === key)) {
+      alert(`Duplicate line: PO ${po} + Part ${partNo}`); return;
     }
+    // also no dup within the form itself beyond this loop — track as we go
     const priority = r.querySelector(".pri").checked;
     orders.push({ orderDate, dueDate, designation, partNo, qty, po, priority });
     added++;
   }
+  saveState();
   persist(); render(); closeAdd();
   toast(`Added ${added} order(s)`);
 }
@@ -208,6 +235,7 @@ async function deployOrders() {
 }
 
 function applyLoadedOrders(next, sourceName) {
+  saveState();
   orders = next;
   persist();
   render();
@@ -342,12 +370,14 @@ function renderShipByStrip() {
 }
 
 function deleteOrder(i) {
+  saveState();
   orders.splice(i, 1);
   persist();
   render();
 }
 function clearList() {
   if (!confirm("Clear working list?")) return;
+  saveState();
   orders = [];
   persist();
   render();
@@ -355,18 +385,20 @@ function clearList() {
 
 function updateOrder(i, field, value) {
   if (!orders[i]) return;
+  saveState();
   if (field === "priority") {
     orders[i].priority = !!value;
   } else if (field === "qty") {
     orders[i].qty = parseInt(value, 10) || 1;
-  } else if (field === "po") {
-    const po = String(value || "").trim();
-    if (po && orders.some((o, j) => j !== i && (o.po || "").toLowerCase() === po.toLowerCase())) {
-      alert("That PO is already on the list");
+  } else if (field === "po" || field === "partNo") {
+    const next = { ...orders[i], [field]: String(value || "").trim() };
+    const key = lineKey(next.po, next.partNo);
+    if (next.po && next.partNo && orders.some((o, j) => j !== i && lineKey(o.po, o.partNo) === key)) {
+      alert(`Duplicate line: PO ${next.po} + Part ${next.partNo}`);
       render();
       return;
     }
-    orders[i].po = po;
+    orders[i][field] = String(value || "").trim();
   } else if (field === "designation") {
     orders[i].designation = /nac/i.test(value) ? "NAC" : "Wolfsteel";
   } else {
