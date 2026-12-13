@@ -15,6 +15,16 @@ function stamp() {
   const p = n => String(n).padStart(2, "0");
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`;
 }
+function openSuiteApp(which) {
+  const key = which === "clip" ? "suite_url_clip" : which === "dock" ? "suite_url_dock" : "suite_url_bruno";
+  let url = localStorage.getItem(key) || "";
+  if (!url) {
+    url = prompt(which === "clip" ? "Paste Clipboard URL:" : which === "dock" ? "Paste Dock URL:" : "Paste Bruno URL:", "");
+    if (!url) return;
+    localStorage.setItem(key, url.trim());
+  }
+  window.open(url, "_blank");
+}
 function toast(m) {
   const el = document.getElementById("toast");
   el.textContent = m; el.classList.remove("hidden");
@@ -110,7 +120,7 @@ function rowHtml() {
     </div>
     <div><label class="text-[10px] font-bold uppercase text-slate-400">Order date</label><input type="date" class="od w-full px-2 py-1.5 rounded-lg border text-sm" value="${today()}" /></div>
     <div><label class="text-[10px] font-bold uppercase text-slate-400">Due date</label><input type="date" class="dd w-full px-2 py-1.5 rounded-lg border text-sm" value="${today()}" /></div>
-    <div><label class="text-[10px] font-bold uppercase text-slate-400">Designation</label><select class="des w-full px-2 py-1.5 rounded-lg border text-sm"><option>Wolfsteel</option><option>NAC</option></select></div>
+    <div><label class="text-[10px] font-bold uppercase text-slate-400">Designation</label><input type="text" list="desigList" class="des w-full px-2 py-1.5 rounded-lg border text-sm" value="Wolfsteel" placeholder="Wolfsteel / NAC / custom" /></div>
     <div><label class="text-[10px] font-bold uppercase text-slate-400">Part #</label><input type="text" list="pdfList" class="pn w-full px-2 py-1.5 rounded-lg border text-sm" placeholder="autocomplete from PDFs" /></div>
     <div><label class="text-[10px] font-bold uppercase text-slate-400">Qty</label><input type="number" min="1" value="1" class="qy w-full px-2 py-1.5 rounded-lg border text-sm" /></div>
     <div><label class="text-[10px] font-bold uppercase text-slate-400">PO</label><input type="text" class="po w-full px-2 py-1.5 rounded-lg border text-sm" placeholder="same PO ok for other parts" /></div>
@@ -183,7 +193,7 @@ async function scanPdfs() {
 function ordersCsv() {
   let csv = "Priority,Order Date,Due Date,Designation,Part Number,QTY,PO\n";
   orders.forEach(o => {
-    const des = /nac/i.test(o.designation || "") ? "NAC" : "Wolfsteel";
+    const des = (o.designation || "Wolfsteel").trim() || "Wolfsteel";
     csv += [
       o.priority ? "True" : "False",
       o.orderDate || "",
@@ -271,8 +281,7 @@ function parseOrdersText(text) {
     const partNo = (iPart >= 0 ? v[iPart] : "").trim();
     const po = (iPo >= 0 ? v[iPo] : "").trim();
     if (!partNo && !po) continue;
-    let designation = (iDes >= 0 ? v[iDes] : "Wolfsteel") || "Wolfsteel";
-    designation = /nac/i.test(designation) ? "NAC" : "Wolfsteel";
+    let designation = ((iDes >= 0 ? v[iDes] : "Wolfsteel") || "Wolfsteel").trim();
     const priRaw = iPri >= 0 ? v[iPri] : "";
     next.push({
       priority: /true|yes|1/i.test(priRaw),
@@ -400,7 +409,7 @@ function updateOrder(i, field, value) {
     }
     orders[i][field] = String(value || "").trim();
   } else if (field === "designation") {
-    orders[i].designation = /nac/i.test(value) ? "NAC" : "Wolfsteel";
+    orders[i].designation = String(value || "").trim() || "Wolfsteel";
   } else {
     orders[i][field] = value;
   }
@@ -424,12 +433,7 @@ function render() {
       </td>
       <td><input type="date" class="px-2 py-1 rounded-lg border text-sm w-36" value="${o.orderDate || ""}" onchange="updateOrder(${i},'orderDate',this.value)" /></td>
       <td><div class="flex items-center gap-1"><input type="date" class="px-2 py-1 rounded-lg border text-sm w-36" value="${o.dueDate || ""}" onchange="updateOrder(${i},'dueDate',this.value)" />${dueLabel}</div></td>
-      <td>
-        <select class="px-2 py-1 rounded-lg border text-sm" onchange="updateOrder(${i},'designation',this.value)">
-          <option value="Wolfsteel" ${des === "Wolfsteel" ? "selected" : ""}>Wolfsteel</option>
-          <option value="NAC" ${des === "NAC" ? "selected" : ""}>NAC</option>
-        </select>
-      </td>
+      <td><input type="text" list="desigList" class="px-2 py-1 rounded-lg border text-sm w-28" value="${String(o.designation || "").replace(/"/g, "&quot;")}" onchange="updateOrder(${i},'designation',this.value)" /></td>
       <td><input type="text" list="pdfList" class="px-2 py-1 rounded-lg border text-sm w-36" value="${String(o.partNo || "").replace(/"/g, "&quot;")}" onchange="updateOrder(${i},'partNo',this.value)" /></td>
       <td><input type="number" min="1" class="px-2 py-1 rounded-lg border text-sm w-20" value="${o.qty || 1}" onchange="updateOrder(${i},'qty',this.value)" /></td>
       <td><input type="text" class="px-2 py-1 rounded-lg border text-sm w-32 font-semibold" value="${String(o.po || "").replace(/"/g, "&quot;")}" onchange="updateOrder(${i},'po',this.value)" /></td>
