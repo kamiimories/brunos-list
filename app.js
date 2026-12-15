@@ -26,14 +26,17 @@ function goToTop() {
   const main = document.querySelector("main");
   if (main) main.scrollTop = 0;
 }
+
+const SUITE_DEFAULTS = {
+  bruno: "https://kamiimories.github.io/brunos-list/",
+  dock: "https://kamiimories.github.io/the-shipping-dock/",
+  clip: "https://kamiimories.github.io/the-clipboard/",
+};
 function openSuiteApp(which) {
   const key = which === "clip" ? "suite_url_clip" : which === "dock" ? "suite_url_dock" : "suite_url_bruno";
-  let url = localStorage.getItem(key) || "";
-  if (!url) {
-    url = prompt(which === "clip" ? "Paste Clipboard URL:" : which === "dock" ? "Paste Dock URL:" : "Paste Bruno URL:", "");
-    if (!url) return;
-    localStorage.setItem(key, url.trim());
-  }
+  const fallback = which === "clip" ? SUITE_DEFAULTS.clip : which === "dock" ? SUITE_DEFAULTS.dock : SUITE_DEFAULTS.bruno;
+  const url = (localStorage.getItem(key) || fallback || "").trim();
+  if (!url) return;
   window.open(url, "_blank");
 }
 function toast(m) {
