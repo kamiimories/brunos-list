@@ -331,7 +331,7 @@ function getDayOfWeek(dateStr) {
   if (isNaN(d.getTime())) return "";
   return d.toLocaleDateString("en-US", { weekday: "short" });
 }
-let calCursor = null;
+let calCursor = null; // YYYY-MM-01 — full month view (same as Clipboard)
 function openCalendar() {
   if (!calCursor) {
     const t = today();
@@ -351,27 +351,38 @@ function calShift(months) {
 function renderCalendar() {
   const body = document.getElementById("calendarBody");
   if (!body) return;
+  if (!calCursor) {
+    const t = today();
+    calCursor = t.slice(0, 8) + "01";
+  }
   const start = new Date(calCursor + "T00:00:00");
+  if (isNaN(start.getTime())) {
+    body.innerHTML = `<p class="text-rose-600">Calendar date error</p>`;
+    return;
+  }
   const year = start.getFullYear(), month = start.getMonth();
-  const firstDow = (start.getDay() + 6) % 7;
+  const firstDow = (start.getDay() + 6) % 7; // Mon = 0
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const byDate = {};
   orders.forEach(o => {
-    if (!o.dueDate) return;
-    if (!byDate[o.dueDate]) byDate[o.dueDate] = [];
-    byDate[o.dueDate].push(o);
+    const ds = normDate(o.dueDate || "");
+    if (!ds) return;
+    if (!byDate[ds]) byDate[ds] = [];
+    byDate[ds].push(o);
   });
   const monthName = start.toLocaleDateString("en-US", { month: "long", year: "numeric" });
   let html = `<div class="flex items-center justify-between mb-3 gap-2">
-    <button type="button" class="btn-trendy px-3 py-1 rounded-xl text-xs font-bold bg-white border" onclick="calShift(-1)">‹ Prev</button>
-    <div class="font-display font-bold">${monthName}</div>
-    <button type="button" class="btn-trendy px-3 py-1 rounded-xl text-xs font-bold bg-white border" onclick="calShift(1)">Next ›</button>
+    <button type="button" class="btn-trendy px-3 py-1.5 rounded-xl text-xs font-bold bg-white border" onclick="calShift(-1)">‹ Prev</button>
+    <div class="font-display font-extrabold text-lg">${monthName}</div>
+    <button type="button" class="btn-trendy px-3 py-1.5 rounded-xl text-xs font-bold bg-white border" onclick="calShift(1)">Next ›</button>
   </div>
   <div class="grid grid-cols-7 gap-1 text-center text-[10px] font-bold uppercase text-slate-400 mb-1">
     <div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div><div>Sun</div>
   </div>
   <div class="grid grid-cols-7 gap-1">`;
-  for (let i = 0; i < firstDow; i++) html += `<div class="min-h-[64px]"></div>`;
+  for (let i = 0; i < firstDow; i++) {
+    html += `<div class="min-h-[72px] rounded-lg bg-transparent"></div>`;
+  }
   const p = n => String(n).padStart(2, "0");
   const t = today();
   for (let day = 1; day <= daysInMonth; day++) {
@@ -379,22 +390,35 @@ function renderCalendar() {
     const list = byDate[ds] || [];
     const isToday = ds === t;
     const border = isToday ? "border-lavender-500 ring-1 ring-lavender-300" : "border-cream-200";
-    const items = list.map(o => `<div class="truncate text-[10px] leading-tight">${o.priority ? "★ " : ""}${o.qty || ""} ${o.partNo || ""}</div>`).join("");
-    html += `<button type="button" class="min-h-[64px] text-left p-1 rounded-lg border ${border} bg-white hover:bg-cream-50 ${list.length ? "bg-sage-50/40" : ""}" onclick="showCalDay('${ds}')">
-      <div class="text-[11px] font-bold text-slate-600">${day}${list.length ? ` · ${list.length}` : ""}</div>
+    const bg = list.length ? "bg-sage-50/60" : "bg-white";
+    const items = list.slice(0, 4).map(o =>
+      `<div class="truncate text-[10px] leading-tight">${o.priority ? "★ " : ""}${o.qty || ""} ${o.partNo || ""}</div>`
+    ).join("") + (list.length > 4 ? `<div class="text-[10px] text-slate-400">+${list.length - 4} more</div>` : "");
+    html += `<button type="button" class="min-h-[72px] text-left p-1.5 rounded-lg border ${border} ${bg} hover:bg-cream-50" onclick="showCalDay('${ds}')">
+      <div class="text-[11px] font-bold text-slate-700 mb-0.5">${day}${list.length ? ` · ${list.length}` : ""}</div>
       ${items}
     </button>`;
   }
-  html += `</div><div id="calDayDetail" class="mt-3 text-sm text-slate-600"></div>`;
+  html += `</div>
+  <div id="calDayDetail" class="mt-4 text-sm text-slate-600 border-t border-cream-200 pt-3"></div>`;
   body.innerHTML = html;
 }
 function showCalDay(ds) {
   const el = document.getElementById("calDayDetail");
   if (!el) return;
-  const list = orders.filter(o => o.dueDate === ds);
-  if (!list.length) { el.innerHTML = `<p class="text-slate-400">No orders due ${ds}</p>`; return; }
-  el.innerHTML = `<div class="font-bold mb-1">${ds} · ${getDayOfWeek(ds)}</div>` +
-    list.map(o => `<div class="py-1 border-b border-cream-100">${o.priority ? "★ " : ""}${o.qty} · ${o.partNo} · ${o.designation} · ${o.po}</div>`).join("");
+  const list = orders.filter(o => normDate(o.dueDate || "") === ds);
+  if (!list.length) {
+    el.innerHTML = `<p class="text-slate-400">No orders due ${ds} · ${getDayOfWeek(ds)}</p>`;
+    return;
+  }
+  el.innerHTML = `<div class="font-bold mb-2">${ds} · ${getDayOfWeek(ds)} · ${list.length} order(s)</div>` +
+    list.map(o =>
+      `<div class="py-1.5 border-b border-cream-100 flex flex-wrap gap-x-3 gap-y-0.5">
+        <span>${o.priority ? "★ " : ""}${o.qty || ""} × <strong>${o.partNo || ""}</strong></span>
+        <span class="text-slate-500">${o.designation || ""}</span>
+        <span class="font-semibold">${o.po || ""}</span>
+      </div>`
+    ).join("");
 }
 
 function dueSortKey(d) {
