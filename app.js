@@ -15,6 +15,17 @@ function stamp() {
   const p = n => String(n).padStart(2, "0");
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`;
 }
+function goToTop() {
+  try {
+    window.scrollTo({ top: 0, left: 0, behavior: "smooth" });
+  } catch (e) {
+    window.scrollTo(0, 0);
+  }
+  document.documentElement.scrollTop = 0;
+  document.body.scrollTop = 0;
+  const main = document.querySelector("main");
+  if (main) main.scrollTop = 0;
+}
 function openSuiteApp(which) {
   const key = which === "clip" ? "suite_url_clip" : which === "dock" ? "suite_url_dock" : "suite_url_bruno";
   let url = localStorage.getItem(key) || "";
@@ -425,28 +436,10 @@ function dueSortKey(d) {
   const n = normDate(d || "");
   return n || "9999-99-99";
 }
+/** Kept for compatibility — list auto-sorts on every render */
 function sortOrdersByDue() {
-  try {
-    saveState();
-    // Normalize dates so mixed MM/DD/YYYY and YYYY-MM-DD sort correctly
-    orders.forEach(o => {
-      if (o.dueDate) o.dueDate = normDate(o.dueDate) || o.dueDate;
-      if (o.orderDate) o.orderDate = normDate(o.orderDate) || o.orderDate;
-    });
-    orders.sort((a, b) => {
-      // Priority on top, then due date ascending
-      if (!!a.priority !== !!b.priority) return a.priority ? -1 : 1;
-      const c = dueSortKey(a.dueDate).localeCompare(dueSortKey(b.dueDate));
-      if (c !== 0) return c;
-      return String(a.po || "").localeCompare(String(b.po || ""));
-    });
-    persist();
-    render(true); // skip re-sort inside render — already sorted
-    toast("Sorted: priority on top, then due date");
-  } catch (e) {
-    console.error(e);
-    alert("Sort failed: " + (e.message || e));
-  }
+  persist();
+  render();
 }
 
 function renderShipByStrip() {
@@ -507,33 +500,26 @@ function updateOrder(i, field, value) {
   } else {
     orders[i][field] = value;
   }
-  persist();
-  if (field === "priority") {
-    render();
-    return;
-  }
   if (field === "dueDate") {
     orders[i].dueDate = normDate(value) || value;
-    persist();
-    render();
-    return;
   }
-  renderShipByStrip();
+  persist();
+  render(); // re-sort after any edit
 }
 
-function render(skipSort) {
+function render() {
   document.getElementById("count").textContent = `(${orders.length})`;
-  if (!skipSort) {
-    orders.forEach(o => {
-      if (o.dueDate) o.dueDate = normDate(o.dueDate) || o.dueDate;
-    });
-    orders.sort((a, b) => {
-      if (!!a.priority !== !!b.priority) return a.priority ? -1 : 1;
-      const c = dueSortKey(a.dueDate).localeCompare(dueSortKey(b.dueDate));
-      if (c !== 0) return c;
-      return String(a.po || "").localeCompare(String(b.po || ""));
-    });
-  }
+  // Always auto-sort: priority on top, then due date (normalized)
+  orders.forEach(o => {
+    if (o.dueDate) o.dueDate = normDate(o.dueDate) || o.dueDate;
+    if (o.orderDate) o.orderDate = normDate(o.orderDate) || o.orderDate;
+  });
+  orders.sort((a, b) => {
+    if (!!a.priority !== !!b.priority) return a.priority ? -1 : 1;
+    const c = dueSortKey(a.dueDate).localeCompare(dueSortKey(b.dueDate));
+    if (c !== 0) return c;
+    return String(a.po || "").localeCompare(String(b.po || ""));
+  });
   renderShipByStrip();
   const tb = document.getElementById("table");
   if (!orders.length) {
