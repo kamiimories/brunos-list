@@ -331,29 +331,82 @@ function getDayOfWeek(dateStr) {
   if (isNaN(d.getTime())) return "";
   return d.toLocaleDateString("en-US", { weekday: "short" });
 }
+let calCursor = null;
 function openCalendar() {
-  const counts = {};
-  orders.forEach(o => {
-    if (!o.dueDate) return;
-    counts[o.dueDate] = (counts[o.dueDate] || 0) + 1;
-  });
-  const dates = Object.keys(counts).sort();
-  const body = document.getElementById("calendarBody");
-  if (!dates.length) {
-    body.innerHTML = `<p class="text-slate-400">No due dates on the working list</p>`;
-  } else {
-    body.innerHTML = `<div class="grid grid-cols-2 sm:grid-cols-3 gap-2">` + dates.map(d => {
-      const list = orders.filter(o => o.dueDate === d)
-        .map(o => `${o.qty || ""} ${o.partNo || ""} ${o.designation || ""} ${o.po || ""}`).join("<br>");
-      return `<button type="button" class="text-left p-3 rounded-xl border bg-white hover:bg-cream-50" onclick="this.querySelector('.dl').classList.toggle('hidden')">
-        <div class="font-bold">${d} · ${getDayOfWeek(d)} · ${counts[d]}</div>
-        <div class="dl hidden text-xs mt-1 text-slate-600">${list}</div>
-      </button>`;
-    }).join("") + `</div>`;
+  if (!calCursor) {
+    const t = today();
+    calCursor = t.slice(0, 8) + "01";
   }
+  renderCalendar();
   document.getElementById("calendarModal").classList.remove("hidden");
 }
 function closeCalendar() { document.getElementById("calendarModal").classList.add("hidden"); }
+function calShift(months) {
+  const d = new Date(calCursor + "T00:00:00");
+  d.setMonth(d.getMonth() + months);
+  const p = n => String(n).padStart(2, "0");
+  calCursor = `${d.getFullYear()}-${p(d.getMonth() + 1)}-01`;
+  renderCalendar();
+}
+function renderCalendar() {
+  const body = document.getElementById("calendarBody");
+  if (!body) return;
+  const start = new Date(calCursor + "T00:00:00");
+  const year = start.getFullYear(), month = start.getMonth();
+  const firstDow = (start.getDay() + 6) % 7;
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const byDate = {};
+  orders.forEach(o => {
+    if (!o.dueDate) return;
+    if (!byDate[o.dueDate]) byDate[o.dueDate] = [];
+    byDate[o.dueDate].push(o);
+  });
+  const monthName = start.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+  let html = `<div class="flex items-center justify-between mb-3 gap-2">
+    <button type="button" class="btn-trendy px-3 py-1 rounded-xl text-xs font-bold bg-white border" onclick="calShift(-1)">‹ Prev</button>
+    <div class="font-display font-bold">${monthName}</div>
+    <button type="button" class="btn-trendy px-3 py-1 rounded-xl text-xs font-bold bg-white border" onclick="calShift(1)">Next ›</button>
+  </div>
+  <div class="grid grid-cols-7 gap-1 text-center text-[10px] font-bold uppercase text-slate-400 mb-1">
+    <div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div><div>Sun</div>
+  </div>
+  <div class="grid grid-cols-7 gap-1">`;
+  for (let i = 0; i < firstDow; i++) html += `<div class="min-h-[64px]"></div>`;
+  const p = n => String(n).padStart(2, "0");
+  const t = today();
+  for (let day = 1; day <= daysInMonth; day++) {
+    const ds = `${year}-${p(month + 1)}-${p(day)}`;
+    const list = byDate[ds] || [];
+    const isToday = ds === t;
+    const border = isToday ? "border-lavender-500 ring-1 ring-lavender-300" : "border-cream-200";
+    const items = list.map(o => `<div class="truncate text-[10px] leading-tight">${o.priority ? "★ " : ""}${o.qty || ""} ${o.partNo || ""}</div>`).join("");
+    html += `<button type="button" class="min-h-[64px] text-left p-1 rounded-lg border ${border} bg-white hover:bg-cream-50 ${list.length ? "bg-sage-50/40" : ""}" onclick="showCalDay('${ds}')">
+      <div class="text-[11px] font-bold text-slate-600">${day}${list.length ? ` · ${list.length}` : ""}</div>
+      ${items}
+    </button>`;
+  }
+  html += `</div><div id="calDayDetail" class="mt-3 text-sm text-slate-600"></div>`;
+  body.innerHTML = html;
+}
+function showCalDay(ds) {
+  const el = document.getElementById("calDayDetail");
+  if (!el) return;
+  const list = orders.filter(o => o.dueDate === ds);
+  if (!list.length) { el.innerHTML = `<p class="text-slate-400">No orders due ${ds}</p>`; return; }
+  el.innerHTML = `<div class="font-bold mb-1">${ds} · ${getDayOfWeek(ds)}</div>` +
+    list.map(o => `<div class="py-1 border-b border-cream-100">${o.priority ? "★ " : ""}${o.qty} · ${o.partNo} · ${o.designation} · ${o.po}</div>`).join("");
+}
+
+function sortOrdersByDue() {
+  saveState();
+  orders.sort((a, b) => {
+    if (!!a.priority !== !!b.priority) return a.priority ? -1 : 1;
+    return String(a.dueDate || "9999").localeCompare(String(b.dueDate || "9999"));
+  });
+  persist();
+  render();
+  toast("Sorted: priority first, then due date");
+}
 
 function renderShipByStrip() {
   const strip = document.getElementById("shipByStrip");
@@ -419,6 +472,11 @@ function updateOrder(i, field, value) {
 
 function render() {
   document.getElementById("count").textContent = `(${orders.length})`;
+  // Priority always on top, then due date (stable display order)
+  orders.sort((a, b) => {
+    if (!!a.priority !== !!b.priority) return a.priority ? -1 : 1;
+    return String(a.dueDate || "9999").localeCompare(String(b.dueDate || "9999"));
+  });
   renderShipByStrip();
   const tb = document.getElementById("table");
   if (!orders.length) {
